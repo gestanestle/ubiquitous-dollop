@@ -9,6 +9,7 @@ public enum ErrorCode {
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND),
     INSUFFICIENT_FUNDS(HttpStatus.UNPROCESSABLE_ENTITY),
     CUSTOMER_NOT_ACTIVE(HttpStatus.UNPROCESSABLE_ENTITY),
+    IDEMPOTENCY_KEY_CONFLICT(HttpStatus.CONFLICT),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR);
 
     private final HttpStatus httpStatus;

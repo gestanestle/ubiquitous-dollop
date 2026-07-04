@@ -13,6 +13,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -33,9 +34,16 @@ import java.util.UUID;
 @Entity
 @Table(
         name = "transactions",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_transaction_account_idempotency",
+                columnNames = {"account_id", "idempotency_key"}
+        ),
         // supports the transaction-list endpoint's newest-first sort and
         // date-range filtering without a full table scan
-        indexes = @Index(name = "idx_transaction_account_date", columnList = "account_id, transaction_date")
+        indexes = {
+                @Index(name = "idx_transaction_account_date", columnList = "account_id, transaction_date"),
+                @Index(name = "idx_transaction_account_idempotency", columnList = "account_id, idempotency_key")
+        }
 )
 @Getter
 @Setter
@@ -63,6 +71,9 @@ public class Transaction {
 
     @Column(name = "description")
     private String description;
+
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
 
     @Column(name = "balance_after", nullable = false, precision = 19, scale = 2)
     private BigDecimal balanceAfter;

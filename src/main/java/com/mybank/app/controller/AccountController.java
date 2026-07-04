@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -83,7 +84,7 @@ public class AccountController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(
             summary = "Post a transaction to an account",
-            description = "Applies a credit or debit to the specified account and returns the persisted transaction with the server-calculated balanceAfter value."
+            description = "Applies a credit or debit to the specified account and returns the persisted transaction with the server-calculated balanceAfter value. Supports Idempotency-Key so safe retries return the original result without creating another transaction."
     )
     @ApiResponses({
             @ApiResponse(
@@ -107,6 +108,11 @@ public class AccountController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))
             ),
             @ApiResponse(
+                    responseCode = "409",
+                    description = "The supplied Idempotency-Key was already used for a different request payload.",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+            ),
+            @ApiResponse(
                     responseCode = "500",
                     description = "Unexpected server-side failure.",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))
@@ -118,8 +124,13 @@ public class AccountController {
                     example = "54c8ee92-83dc-4e2b-9cdf-737d722a8568"
             )
             @PathVariable UUID accountId,
+            @Parameter(
+                    description = "Optional request key for idempotent retries. Re-sending the same key and same payload returns the original transaction response.",
+                    example = "txn-2026-07-04-0001"
+            )
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CreateTransactionRequest request) {
-        return transactionService.postTransaction(accountId, request);
+        return transactionService.postTransaction(accountId, request, idempotencyKey);
     }
 
     @GetMapping("/api/v1/accounts/{accountId}/transactions")

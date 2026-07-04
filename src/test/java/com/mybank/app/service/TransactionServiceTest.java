@@ -314,5 +314,70 @@ class TransactionServiceTest {
 		assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
 		assertThat(exception.getMessage()).contains("Account not found");
 	}
+
+	@Test
+	@DisplayName("postTransaction_duplicateIdempotencyKey_returnsOriginal: Replay returns original transaction without extra writes")
+	void postTransaction_duplicateIdempotencyKey_returnsOriginal() {
+		CreateTransactionRequest request = new CreateTransactionRequest(
+				TransactionType.CREDIT,
+				new BigDecimal("250.00"),
+				"Salary deposit"
+		);
+
+		Transaction existingTransaction = Transaction.builder()
+				.transactionId(UUID.randomUUID())
+				.account(account)
+				.type(TransactionType.CREDIT)
+				.amount(new BigDecimal("250.00"))
+				.description("Salary deposit")
+				.idempotencyKey("idem-001")
+				.balanceAfter(new BigDecimal("1250.00"))
+				.transactionDate(LocalDateTime.now())
+				.build();
+
+		when(transactionRepository.findByAccountAccountIdAndIdempotencyKey(accountId, "idem-001"))
+				.thenReturn(Optional.of(existingTransaction));
+
+		TransactionResponse response = transactionService.postTransaction(accountId, request, "idem-001");
+
+		assertThat(response.transactionId()).isEqualTo(existingTransaction.getTransactionId());
+		assertThat(response.balanceAfter()).isEqualByComparingTo(new BigDecimal("1250.00"));
+		verify(accountRepository, never()).findById(any(UUID.class));
+		verify(accountRepository, never()).save(any(Account.class));
+		verify(transactionRepository, never()).save(any(Transaction.class));
+	}
+
+	@Test
+	@DisplayName("postTransaction_idempotencyKeyReusedWithDifferentPayload_throwsConflict")
+	void postTransaction_idempotencyKeyReusedWithDifferentPayload_throwsConflict() {
+		CreateTransactionRequest newRequest = new CreateTransactionRequest(
+				TransactionType.DEBIT,
+				new BigDecimal("100.00"),
+				"ATM withdrawal"
+		);
+
+		Transaction existingTransaction = Transaction.builder()
+				.transactionId(UUID.randomUUID())
+				.account(account)
+				.type(TransactionType.CREDIT)
+				.amount(new BigDecimal("100.00"))
+				.description("Salary deposit")
+				.idempotencyKey("idem-002")
+				.balanceAfter(new BigDecimal("1100.00"))
+				.transactionDate(LocalDateTime.now())
+				.build();
+
+		when(transactionRepository.findByAccountAccountIdAndIdempotencyKey(accountId, "idem-002"))
+				.thenReturn(Optional.of(existingTransaction));
+
+		ApiException exception = assertThrows(ApiException.class, () ->
+				transactionService.postTransaction(accountId, newRequest, "idem-002")
+		);
+
+		assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_CONFLICT);
+		verify(accountRepository, never()).findById(any(UUID.class));
+		verify(accountRepository, never()).save(any(Account.class));
+		verify(transactionRepository, never()).save(any(Transaction.class));
+	}
 }
 

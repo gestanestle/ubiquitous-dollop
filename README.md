@@ -73,6 +73,16 @@ All `@Transactional` annotations are on the service layer. Each service class de
 
 The transaction list uses Spring Data's `Page<T>` and `Pageable`. The database handles offset and limit. Page size is clamped to 100 server-side. Sort order is always newest-first and is not overridable by the caller.
 
+### Idempotency key on transaction posting 
+
+`POST /api/v1/accounts/{accountId}/transactions` accepts an optional `Idempotency-Key` header.
+
+- First request with a new key: processes normally and stores the key with the created transaction.
+- Duplicate request with the same key and same payload: returns the original transaction response without creating another transaction.
+- Same key with a different payload: returns HTTP `409` (`IDEMPOTENCY_KEY_CONFLICT`).
+
+The key is stored in the `transactions` table and enforced with a unique constraint per account: `(account_id, idempotency_key)`.
+
 ## What I would change for production
 
 ### 1. Replace `ddl-auto: create-drop` with Liquibase migrations

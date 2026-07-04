@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -37,6 +38,26 @@ public class TransactionService {
 
     @Transactional
     public TransactionResponse postTransaction(UUID accountId, CreateTransactionRequest request) {
+        return postTransaction(accountId, request, null);
+    }
+
+    @Transactional
+    public TransactionResponse postTransaction(UUID accountId, CreateTransactionRequest request, String idempotencyKey) {
+        String normalizedKey = normalizeIdempotencyKey(idempotencyKey);
+        if (normalizedKey != null) {
+            var existing = transactionRepository.findByAccountAccountIdAndIdempotencyKey(accountId, normalizedKey);
+            if (existing.isPresent()) {
+                Transaction existingTx = existing.get();
+                if (!matchesRequest(existingTx, request)) {
+                    throw new ApiException(
+                            ErrorCode.IDEMPOTENCY_KEY_CONFLICT,
+                            "Idempotency-Key was already used with a different request payload"
+                    );
+                }
+                return toResponse(existingTx);
+            }
+        }
+
         Account account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Account not found: " + accountId));
 
@@ -72,11 +93,26 @@ public class TransactionService {
                 .type(request.type())
                 .amount(request.amount())
                 .description(request.description())
+                .idempotencyKey(normalizedKey)
                 .balanceAfter(newBalance) // always server-calculated, never taken from the request
                 .build();
 
         Transaction saved = transactionRepository.save(transaction);
         return toResponse(saved);
+    }
+
+    private String normalizeIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null) {
+            return null;
+        }
+        String trimmed = idempotencyKey.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private boolean matchesRequest(Transaction existingTx, CreateTransactionRequest request) {
+        return existingTx.getType() == request.type()
+                && existingTx.getAmount().compareTo(request.amount()) == 0
+                && Objects.equals(existingTx.getDescription(), request.description());
     }
 
 

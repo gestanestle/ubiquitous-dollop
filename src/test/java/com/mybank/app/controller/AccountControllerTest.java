@@ -107,7 +107,7 @@ class AccountControllerTest {
 				"ATM withdrawal"
 		);
 
-		when(transactionService.postTransaction(eq(accountId), any(CreateTransactionRequest.class)))
+		when(transactionService.postTransaction(eq(accountId), any(CreateTransactionRequest.class), any()))
 				.thenReturn(transactionResponse);
 
 		// Act & Assert: POST /api/v1/accounts/{accountId}/transactions
@@ -141,7 +141,7 @@ class AccountControllerTest {
 				"Account has insufficient funds: balance 1000.00 cannot cover a debit of 5000.00"
 		);
 
-		when(transactionService.postTransaction(eq(accountId), any(CreateTransactionRequest.class)))
+		when(transactionService.postTransaction(eq(accountId), any(CreateTransactionRequest.class), any()))
 				.thenThrow(insufficientFundsException);
 
 		// Act & Assert: POST should return 422
@@ -171,7 +171,7 @@ class AccountControllerTest {
 				"Customer has status SUSPENDED — new transactions are not permitted"
 		);
 
-		when(transactionService.postTransaction(eq(accountId), any(CreateTransactionRequest.class)))
+		when(transactionService.postTransaction(eq(accountId), any(CreateTransactionRequest.class), any()))
 				.thenThrow(customerNotActiveException);
 
 		// Act & Assert: POST should return 422
@@ -200,7 +200,7 @@ class AccountControllerTest {
 				"Account not found: " + accountId
 		);
 
-		when(transactionService.postTransaction(eq(accountId), any(CreateTransactionRequest.class)))
+		when(transactionService.postTransaction(eq(accountId), any(CreateTransactionRequest.class), any()))
 				.thenThrow(notFoundException);
 
 		// Act & Assert: POST should return 404
@@ -212,6 +212,37 @@ class AccountControllerTest {
 				.andExpect(jsonPath("$.status", is(404)))
 				.andExpect(jsonPath("$.error", is("RESOURCE_NOT_FOUND")))
 				.andExpect(jsonPath("$.message", containsString("Account not found")));
+	}
+
+	@Test
+	@DisplayName("postTransaction_withIdempotencyKey_returns201: Idempotency-Key header is accepted")
+	void postTransaction_withIdempotencyKey_returns201() throws Exception {
+		TransactionResponse transactionResponse = new TransactionResponse(
+				UUID.randomUUID(),
+				accountId,
+				TransactionType.CREDIT,
+				new BigDecimal("120.00"),
+				"Cashback",
+				new BigDecimal("1120.00"),
+				now
+		);
+
+		CreateTransactionRequest request = new CreateTransactionRequest(
+				TransactionType.CREDIT,
+				new BigDecimal("120.00"),
+				"Cashback"
+		);
+
+		when(transactionService.postTransaction(eq(accountId), any(CreateTransactionRequest.class), any()))
+				.thenReturn(transactionResponse);
+
+		mockMvc.perform(post("/api/v1/accounts/{accountId}/transactions", accountId)
+				.header("Idempotency-Key", "txn-2026-07-04-0001")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(request)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.type", is("CREDIT")))
+				.andExpect(jsonPath("$.amount", is(120.0)));
 	}
 
 	@Test
